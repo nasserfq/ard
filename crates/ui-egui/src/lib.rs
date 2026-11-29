@@ -89,6 +89,8 @@ use dialogs::updates_ui;
 mod ai_connect_ui;
 #[cfg(not(target_arch = "wasm32"))]
 use deckcraft_agent as agent;
+#[cfg(not(target_arch = "wasm32"))]
+mod agent_design;
 mod agent_host;
 mod agent_markdown;
 mod agent_ui;

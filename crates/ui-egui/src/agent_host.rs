@@ -5,6 +5,8 @@
 
 use serde_json::{Value, json};
 
+#[cfg(not(target_arch = "wasm32"))]
+use crate::agent_design::Exec as _;
 use crate::agent_ui::{Pal, l};
 
 pub(crate) type App = crate::SlideApp;
@@ -101,22 +103,54 @@ pub(crate) fn specs() -> Vec<crate::agent::types::ToolSpec> {
         .collect();
     out.push(crate::agent::types::ToolSpec {
         name: WRITE_PRESENTATION.into(),
-        description: "Write whole slides in one step: a new presentation, or several slides added to this one. Each slide has a layout \
-                      (title for the opening slide, titleAndContent for most slides, sectionHeader between parts, twoContent, \
-                      titleOnly, blank), a title, a body (one bullet per line; a line starting with a tab is a sub-bullet; for the \
-                      title layout the body is the subtitle) and optional speaker notes. mode \"replace\" replaces every slide (use it \
-                      for a new presentation, or when the deck is empty); \"append\" adds the slides after the last one. theme picks a \
-                      built-in design: DeckCraft, Harbor, Ember, Meadow, Nocturne, Paper, Coral Reef, Slate."
+        description: "Write whole designed slides in one step: a new presentation, or several slides added to this one. Each slide \
+                      has a kind, and the app draws it as a finished design in the theme's colours:\n\
+                      - title: the opening slide (title + subtitle) on a dark background.\n\
+                      - section: a coloured divider between parts (title + subtitle), numbered automatically.\n\
+                      - bullets: 3 to 5 short points in body (one per line) beside an icon panel (icon).\n\
+                      - cards: 2 to 4 items side by side, each {icon, heading, text}.\n\
+                      - stats: 2 to 4 big numbers, each {value (e.g. \"٤٥٪\", \"3.2M\"), heading (what it measures)}; subtitle is an optional source line.\n\
+                      - process: 3 to 5 numbered steps in order, each {heading, text}.\n\
+                      - features: 2 to 4 rows with an icon, each {icon, heading, text (one sentence)}.\n\
+                      - compare: exactly 2 columns, each {heading, text (points, one per line)}: pros/cons, before/after, two options.\n\
+                      - quote: a memorable sentence (quote) and its source (by).\n\
+                      - chart: data as a real chart: chart {type: column|bar|line|pie|doughnut, categories, series: [{name, values}]}.\n\
+                      - table: rows (the first row is the header), at most 6 columns.\n\
+                      - closing: the last slide (title + subtitle) on a dark background.\n\
+                      - plain: the theme's own layout (layout, title, body), for adding to a deck that isn't designed this way.\n\
+                      Icons: star, heart, award, target, lightbulb, trending-up, chart-column, chart-pie, users, user, hand, calendar, \
+                      clock, hourglass, mail, phone, message-circle, megaphone, bell, globe, map-pin, house, building, briefcase, \
+                      settings, search, lock, key, zap, sun, moon, cloud, check, circle-check, flag, thumbs-up, file-text, clipboard, \
+                      camera, image, music, play, presentation, compass, link, share-2. \
+                      mode \"replace\" replaces every slide (a new presentation, or an empty deck); \"append\" adds the slides after the \
+                      last one. theme picks the colours and fonts: DeckCraft (blue), Harbor (sea blue, teal), Ember (warm orange, \
+                      brown), Meadow (greens), Nocturne (dark, violet), Paper (grey, editorial), Coral Reef (coral, teal), Slate (indigo)."
             .into(),
         schema: json!({
             "type": "object",
             "properties": {
                 "slides": {"type": "array", "items": {"type": "object", "properties": {
-                    "layout": {"type": "string"},
+                    "kind": {"type": "string", "enum": crate::agent_design::KINDS},
                     "title": {"type": "string"},
-                    "body": {"type": "string", "description": "One bullet per line"},
+                    "subtitle": {"type": "string"},
+                    "body": {"type": "string", "description": "bullets: one point per line"},
+                    "icon": {"type": "string"},
+                    "items": {"type": "array", "items": {"type": "object", "properties": {
+                        "heading": {"type": "string"}, "text": {"type": "string"}, "icon": {"type": "string"}, "value": {"type": "string"}
+                    }}},
+                    "quote": {"type": "string"},
+                    "by": {"type": "string"},
+                    "chart": {"type": "object", "properties": {
+                        "type": {"type": "string"},
+                        "categories": {"type": "array", "items": {"type": "string"}},
+                        "series": {"type": "array", "items": {"type": "object", "properties": {
+                            "name": {"type": "string"}, "values": {"type": "array", "items": {"type": "number"}}
+                        }}}
+                    }},
+                    "rows": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
+                    "layout": {"type": "string", "description": "plain only"},
                     "notes": {"type": "string", "description": "Speaker notes"}
-                }, "required": ["title"]}},
+                }, "required": ["kind", "title"]}},
                 "mode": {"type": "string", "enum": ["replace", "append"]},
                 "theme": {"type": "string"}
             },
@@ -162,7 +196,7 @@ impl deckcraft_mcp::Backend for InWindow<'_> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-impl InWindow<'_> {
+impl crate::agent_design::Exec for InWindow<'_> {
     fn exec(&mut self, command: &str, params: Value) -> Result<Value, String> {
         deckcraft_mcp::Backend::call(self, "engine.execute", json!({"command": command, "params": params}))
     }
@@ -200,6 +234,40 @@ fn deck_is_empty(app: &App) -> bool {
     })
 }
 
+/// The slides sent without the content their kind shows, each with what it needs. The agenda
+/// (a list in the first three slides with nothing in it) is filled in from the titles instead.
+#[cfg(not(target_arch = "wasm32"))]
+fn empty_slides(slides: &[Value]) -> Vec<String> {
+    let has_list = |s: &Value| {
+        ["items", "compare", "columns", "cards", "stats", "steps", "features", "points"]
+            .iter()
+            .any(|k| s.get(*k).and_then(Value::as_array).is_some_and(|v| !v.is_empty()))
+    };
+    let text = |s: &Value, k: &str| s.get(k).and_then(Value::as_str).is_some_and(|t| !t.trim().is_empty());
+    slides
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| {
+            let kind = s.get("kind").and_then(Value::as_str).unwrap_or("");
+            let agenda = i <= 2 && matches!(kind, "features" | "bullets");
+            let need = match kind {
+                "cards" | "features" if !has_list(s) && !agenda => "items [{icon, heading, text}]",
+                "stats" if !has_list(s) => "items [{value, heading}]",
+                "process" if !has_list(s) => "items [{heading, text}] in order",
+                "compare" if !has_list(s) => "items: 2 × {heading, text (one point per line)}",
+                "bullets" if !text(s, "body") && !has_list(s) && !agenda => "body (one point per line)",
+                "quote" if !text(s, "quote") && !text(s, "body") => "quote and by",
+                "chart" if s.get("chart").and_then(|c| c.get("series")).and_then(Value::as_array).is_none_or(Vec::is_empty) => {
+                    "chart {type, categories, series: [{name, values}]}"
+                }
+                "table" if s.get("rows").and_then(Value::as_array).is_none_or(Vec::is_empty) => "rows",
+                _ => return None,
+            };
+            Some(format!("slide {} ({kind}) has no {need}", i + 1))
+        })
+        .collect()
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 fn write_presentation(w: &mut InWindow<'_>, input: &Value) -> Result<String, String> {
     let slides = input.get("slides").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -208,6 +276,10 @@ fn write_presentation(w: &mut InWindow<'_>, input: &Value) -> Result<String, Str
     }
     if slides.len() > MAX_SLIDES {
         return Err(format!("at most {MAX_SLIDES} slides in one call; send the rest with mode \"append\""));
+    }
+    let empty = empty_slides(&slides);
+    if !empty.is_empty() {
+        return Err(format!("Nothing was written: {}. Send write_presentation again with every slide filled in.", empty.join("; ")));
     }
     let before = w.app.session.active().map(|d| d.doc.slides.len()).unwrap_or(0);
     let replace = match input.get("mode").and_then(Value::as_str) {
@@ -222,26 +294,73 @@ fn write_presentation(w: &mut InWindow<'_>, input: &Value) -> Result<String, Str
     if before > 0 {
         w.exec("slide.go", json!({"index": before - 1}))?;
     }
+    let rtl = slides.iter().any(|s| s.get("title").and_then(Value::as_str).is_some_and(crate::agent_design::is_rtl));
+    let mut section = 0usize;
     for (i, s) in slides.iter().enumerate() {
         let title = s.get("title").and_then(Value::as_str).map(clean_lines).unwrap_or_default();
         let body = s.get("body").and_then(Value::as_str).map(clean_lines).unwrap_or_default();
-        let layout = s.get("layout").and_then(Value::as_str).filter(|l| !l.is_empty()).map(str::to_string).unwrap_or_else(|| {
-            if i == 0 && replace {
-                "title".into()
-            } else if body.is_empty() {
-                "titleOnly".into()
-            } else {
-                "titleAndContent".into()
+        let kind = s.get("kind").and_then(Value::as_str).filter(|k| crate::agent_design::KINDS.contains(k));
+        // An older call (a layout and no kind) still gets the theme's own layouts.
+        let kind = kind.unwrap_or(if s.get("layout").is_some() { "plain" } else { "bullets" });
+        let mut kind_override: Option<&str> = None;
+        if kind != "plain" {
+            w.exec("slide.new", json!({"layout": "titleOnly", "title": title})).map_err(|e| format!("slide {}: {e}", i + 1))?;
+            if kind == "section" {
+                section = section.saturating_add(1);
             }
-        });
-        let mut p = json!({"layout": layout, "title": title});
-        if !body.is_empty() {
-            p["body"] = json!(body);
-        }
-        if let Err(e) = w.exec("slide.new", p.clone()) {
-            // An unknown layout name: fall back to the usual one rather than stop half way.
-            p["layout"] = json!(if body.is_empty() { "titleOnly" } else { "titleAndContent" });
-            w.exec("slide.new", p).map_err(|e2| format!("slide {}: {e} ({e2})", i + 1))?;
+            let mut s = s.clone();
+            if let Some(o) = s.as_object_mut() {
+                o.insert("body".into(), Value::String(body.clone()));
+                // A list slide sent with nothing on it is the agenda: the titles of the slides after it.
+                let listed = ["items", "compare", "columns", "cards", "stats", "steps", "features", "points"]
+                    .iter()
+                    .any(|k| o.get(*k).and_then(Value::as_array).is_some_and(|v| !v.is_empty()));
+                if !listed && body.is_empty() && i <= 2 && matches!(kind, "features" | "bullets") {
+                    let agenda: Vec<String> = slides
+                        .iter()
+                        .skip(i + 1)
+                        .filter(|n| !matches!(n.get("kind").and_then(Value::as_str), Some("closing" | "section" | "quote")))
+                        .filter_map(|n| n.get("title").and_then(Value::as_str).map(clean_lines))
+                        .take(6)
+                        .collect();
+                    if kind == "features" && agenda.len() <= 4 {
+                        o.insert("items".into(), json!(agenda.iter().map(|t| json!({"heading": t, "icon": "check"})).collect::<Vec<_>>()));
+                    } else {
+                        o.insert("body".into(), Value::String(agenda.join("\n")));
+                        kind_override = Some("bullets");
+                    }
+                }
+                if let Some(items) = o.get_mut("items").and_then(Value::as_array_mut) {
+                    for it in items.iter_mut().filter_map(Value::as_object_mut) {
+                        for k in ["heading", "text", "value"] {
+                            if let Some(t) = it.get(k).and_then(Value::as_str) {
+                                let t = clean_lines(t);
+                                it.insert(k.into(), Value::String(t));
+                            }
+                        }
+                    }
+                }
+            }
+            crate::agent_design::draw(w, rtl, kind_override.unwrap_or(kind), &s, section);
+        } else {
+            let layout = s.get("layout").and_then(Value::as_str).filter(|l| !l.is_empty()).map(str::to_string).unwrap_or_else(|| {
+                if i == 0 && replace {
+                    "title".into()
+                } else if body.is_empty() {
+                    "titleOnly".into()
+                } else {
+                    "titleAndContent".into()
+                }
+            });
+            let mut p = json!({"layout": layout, "title": title});
+            if !body.is_empty() {
+                p["body"] = json!(body);
+            }
+            if let Err(e) = w.exec("slide.new", p.clone()) {
+                // An unknown layout name: fall back to the usual one rather than stop half way.
+                p["layout"] = json!(if body.is_empty() { "titleOnly" } else { "titleAndContent" });
+                w.exec("slide.new", p).map_err(|e2| format!("slide {}: {e} ({e2})", i + 1))?;
+            }
         }
         if let Some(n) = s.get("notes").and_then(Value::as_str).map(clean_lines).filter(|n| !n.is_empty()) {
             w.exec("slide.notes", json!({"text": n}))?;
@@ -321,18 +440,24 @@ pub(crate) fn system_prompt(app: &App) -> String {
          \n\
          Quality comes first. Make decks the way a top presentation designer and speechwriter would.\n\
          - A new presentation: call write_presentation ONCE with every slide (mode \"replace\" when the deck is empty or the \
-         person wants a new one). Usually 6 to 10 slides: a title slide (layout title: the title and a short subtitle), an \
-         agenda that lists the titles of the slides that follow, content slides, and a closing slide (a summary, the key \
-         takeaway or a call to action). Pick a fitting theme when the person doesn't name one: Nocturne is dark, the others \
-         are light with their own colours and fonts. The subtitle is the topic's angle, a date or the audience; never sign \
-         the deck with your own name or invent an author.\n\
-         - Slides are for the audience: a short, specific title (not a sentence), and 3 to 5 concise bullets of a few words \
-         each, never paragraphs. One idea per slide. Use real, specific content (facts, numbers, steps, examples), never \
-         filler, but only facts you are sure of: no invented names, programs or statistics. Put what the speaker says in the notes: two or three natural sentences per slide.\n\
-         - Write in the person's language. In Arabic, eloquent Modern Standard Arabic with correct spelling and punctuation, \
+         person wants a new one). Usually 7 to 10 slides: a title slide, an agenda, the content, and a closing slide (the key \
+         takeaway or a call to action). Pick a theme whose colours fit the topic when the person doesn't name one.\n\
+         - Design every slide: choose the kind that shows its content best, and vary them so no two neighbouring slides look \
+         the same. Ideas that sit side by side → cards; numbers that matter → stats; steps, phases or a timeline → process; \
+         benefits, features or methods → features; two sides → compare; data over time or a split → chart; detailed figures → \
+         table; a strong line → quote; parts of a long talk → section. The agenda is a bullets or features slide that lists \
+         the titles of the slides that follow. Use plain bullets for at most two slides. Give every item a fitting icon.\n\
+         - Slides are for the audience: a short, specific title (not a sentence), item headings of two to four words and item \
+         texts of one short sentence; never paragraphs. Use real, specific content (facts, numbers, steps, examples), never \
+         filler, but only facts you are sure of: no invented names, programs or statistics (a stats slide needs real, widely \
+         known figures, or estimates labelled as such in its subtitle). The subtitle of the title slide is the topic's angle, \
+         a date or the audience; never sign the deck with your own name or invent an author. Put what the speaker says in \
+         the notes: two or three natural sentences per slide.\n\
+         - Write in the person's language. In Arabic, eloquent Modern Standard Arabic (no English words such as vs) with correct spelling and punctuation, \
          without diacritics. Never Markdown (no **, #, or - bullets: each line of a body is already a bullet).\n\
          - Adding to an existing deck: read it first (inspect_document, inspect_slide), match its style and its language (a request in Arabic about an English deck adds English slides, unless the person asks for Arabic), and add slides with \
-         write_presentation mode \"append\" (or add_slide for one). Never delete or rewrite the person's slides unless asked.\n\
+         write_presentation mode \"append\" (or add_slide for one). Use the designed kinds only when the deck already uses \
+         them (or is yours from this conversation); otherwise kind \"plain\" keeps the deck's own look. Never delete or rewrite the person's slides unless asked.\n\
          - Changing a slide: inspect_slide gives each shape's id and text; set_text replaces a shape's text; run_command runs \
          any command (format.bold, shape.fill, design.theme, transition.set, animation.add, table.*…; list_commands finds \
          them). insert_table and insert_chart add real tables and charts with data.\n\
@@ -427,6 +552,25 @@ pub(crate) fn panel(app: &mut App, ui: &mut egui::Ui) {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    /// A slide sent without its content is reported (so the model sends it again) instead of
+    /// drawn empty; an empty agenda near the start is filled from the titles.
+    #[test]
+    fn empty_designed_slides_are_sent_back() {
+        let slides = vec![
+            json!({"kind": "title", "title": "t"}),
+            json!({"kind": "features", "title": "agenda"}),
+            json!({"kind": "stats", "title": "numbers", "subtitle": "x"}),
+            json!({"kind": "process", "title": "steps", "items": [{"heading": "a"}]}),
+            json!({"kind": "compare", "title": "c", "compare": [{"heading": "a"}, {"heading": "b"}]}),
+            json!({"kind": "chart", "title": "c", "chart": {"type": "pie"}}),
+            json!({"kind": "closing", "title": "bye"}),
+        ];
+        let empty = empty_slides(&slides);
+        assert_eq!(empty.len(), 2, "{empty:?}");
+        assert!(empty[0].starts_with("slide 3 (stats)"));
+        assert!(empty[1].starts_with("slide 6 (chart)"));
+    }
 
     #[test]
     fn the_agent_cannot_touch_files_or_the_window() {
