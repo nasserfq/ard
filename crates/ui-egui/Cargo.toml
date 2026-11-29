@@ -32,6 +32,9 @@ web-time = { workspace = true }
 craft-update = { workspace = true }
 # File › About › Connect to AI Apps writes the AI apps' MCP settings (no UI code; crates/ai-connect).
 ai-connect = { path = "../ai-connect" }
+# The AI Agent pane (وكيل): the model loop and keys (crates/agent) and the MCP tool table it calls.
+deckcraft-agent = { workspace = true }
+deckcraft-mcp = { workspace = true }
 
 [dev-dependencies]
 skrifa = { workspace = true }

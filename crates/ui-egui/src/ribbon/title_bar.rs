@@ -66,7 +66,7 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
         // Right side.
         let mut right = ui.new_child(
             egui::UiBuilder::new()
-                .max_rect(Rect::from_min_max(pos2(rect.max.x - 310.0 - right_edge, rect.min.y), pos2(rect.max.x - right_edge, rect.max.y)))
+                .max_rect(Rect::from_min_max(pos2(rect.max.x - 400.0 - right_edge, rect.min.y), pos2(rect.max.x - right_edge, rect.max.y)))
                 .layout(egui::Layout::right_to_left(egui::Align::Center)),
         );
         right.spacing_mut().item_spacing.x = 6.0;
@@ -83,6 +83,11 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
             let from = app.session.active().map(|d| d.selection.slide).unwrap_or(0);
             app.start_show(from, false);
         }
+        // وكيل, the AI Agent pane, beside Present so it is always in view (the Home ribbon
+        // scrolls on narrower windows).
+        if agent_button(&mut right, app.agent.open, has_doc, control_h).clicked() {
+            let _ = app.run("app.agentPane", json!({}));
+        }
         if icon_toggle(&mut right, Icon::CommentsBubble, "Comments", has_doc, app.ui.pane.as_deref() == Some("comments")).clicked() {
             let _ = app.run("view.pane", json!({"pane": "comments", "toggle": true}));
         }
@@ -98,4 +103,27 @@ pub fn title_bar(app: &mut SlideApp, ui: &mut Ui) {
             let _ = app.run("view.dark", json!({}));
         }
     });
+}
+
+/// The title bar's وكيل button: a sparkle and the pane's name, filled while the pane is open.
+fn agent_button(ui: &mut Ui, open: bool, enabled: bool, height: f32) -> egui::Response {
+    let t = Tokens::get(ui.ctx());
+    let label = crate::agent_ui::title();
+    let galley = ui.painter().layout_no_wrap(label.to_string(), theme::bold(13.0), t.text);
+    let size = vec2(galley.size().x + 40.0, height);
+    let (rect, resp) = ui.allocate_exact_size(size, if enabled { Sense::click() } else { Sense::hover() });
+    let fill = if open {
+        t.selected
+    } else if resp.hovered() {
+        t.hover
+    } else {
+        t.chrome
+    };
+    ui.painter().rect(rect, egui::CornerRadius::same((height / 2.0) as u8), fill, egui::Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
+    let icon = Rect::from_center_size(pos2(rect.min.x + 18.0, rect.center().y), vec2(16.0, 16.0));
+    crate::icons::paint(ui.painter(), icon, Icon::Sparkle, t.accent, !enabled);
+    let ink = if enabled { t.text } else { t.text_faint };
+    ui.painter().galley(pos2(rect.min.x + 30.0, rect.center().y - galley.size().y / 2.0), galley, ink);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, label));
+    resp
 }

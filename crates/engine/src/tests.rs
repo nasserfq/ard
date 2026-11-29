@@ -7046,3 +7046,31 @@ fn arabic_blank_presentations_read_right_to_left() {
     s.execute("file.new", &json!({})).unwrap();
     assert_eq!(s.active().unwrap().doc.masters[0].body_style.level(0).unwrap().para.rtl, None);
 }
+
+/// An AI agent's turn (several commands) becomes one Undo step that takes all of them back.
+#[test]
+fn squash_undo_since_makes_one_step() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"title": "Before"})).unwrap();
+    let before = s.active().unwrap().doc.slides.len();
+    let mark = s.undo_mark().unwrap();
+    s.execute("slide.new", &json!({"title": "One"})).unwrap();
+    s.execute("slide.new", &json!({"title": "Two"})).unwrap();
+    s.execute("slide.new", &json!({"title": "Three"})).unwrap();
+    s.squash_undo_since(mark, "AI Agent");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.active().unwrap().doc.slides.len(), before, "one Undo takes back the whole turn");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.active().unwrap().doc.slides.len(), before - 1, "the step before the turn is still its own");
+}
+
+/// A turn that changed nothing leaves the history alone.
+#[test]
+fn squash_undo_since_without_changes_is_a_no_op() {
+    let mut s = Session::with_new();
+    s.execute("slide.new", &json!({"title": "Before"})).unwrap();
+    let mark = s.undo_mark().unwrap();
+    s.squash_undo_since(mark, "AI Agent");
+    s.execute("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.active().unwrap().doc.slides.len(), 1);
+}

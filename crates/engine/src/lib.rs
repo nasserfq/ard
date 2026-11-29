@@ -873,6 +873,32 @@ pub fn undo_cost(doc: &Presentation, newer: &Presentation) -> usize {
     n
 }
 
+impl Session {
+    /// Where the active document's undo history is now: its uid and undo length. Hand it to
+    /// [`Session::squash_undo_since`] to make what follows one undo step.
+    pub fn undo_mark(&self) -> Option<(u64, usize)> {
+        self.active().map(|d| (d.uid, d.history.undo.len()))
+    }
+
+    /// Make every undo step taken on document `mark.0` since `mark` one step named `label` (the AI
+    /// Agent's whole turn undoes at once). Nothing happens when that document is closed or no step
+    /// was taken.
+    pub fn squash_undo_since(&mut self, mark: (u64, usize), label: &str) {
+        let Some(st) = self.docs.iter_mut().find(|d| d.uid == mark.0) else { return };
+        let (_, start) = mark;
+        if st.history.undo.len() <= start {
+            return;
+        }
+        st.history.undo.truncate(start.saturating_add(1));
+        if let Some(e) = st.history.undo.last_mut() {
+            e.label = label.to_string();
+            let key = Arc::as_ptr(&e.doc) as usize;
+            let cost = undo_cost(&e.doc, &st.doc);
+            st.history.costs.insert(key, cost);
+        }
+    }
+}
+
 pub(crate) fn push_undo(st: &mut DocState, e: HistoryEntry) {
     let h = &mut st.history;
     h.costs.insert(Arc::as_ptr(&e.doc) as usize, undo_cost(&e.doc, &st.doc));
