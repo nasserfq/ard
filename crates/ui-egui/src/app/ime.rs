@@ -74,7 +74,7 @@ impl SlideApp {
 
     /// Report an application-origin edit in this frame. The tracker lets `Other` dominate any
     /// earlier or later IME receipt in the same frame.
-    pub(super) fn note_application_edit(&mut self, ctx: &egui::Context) {
+    pub(crate) fn note_application_edit(&mut self, ctx: &egui::Context) {
         let Some(viewport) = self.ime_frame_viewport else { return };
         if let Some(target) = self.ime_target() {
             let frame = ctx.cumulative_frame_nr_for(viewport);

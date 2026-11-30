@@ -1051,6 +1051,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "deckcraft-agent"
+version = "0.15.0"
+dependencies = [
+ "base64 0.22.1",
+ "security-framework",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "ureq",
+]
+
+[[package]]
 name = "deckcraft-anim"
 version = "0.15.0"
 dependencies = [
@@ -1314,11 +1326,13 @@ dependencies = [
  "craft-i18n",
  "craft-ui",
  "craft-update",
+ "deckcraft-agent",
  "deckcraft-anim",
  "deckcraft-color",
  "deckcraft-engine",
  "deckcraft-fonts",
  "deckcraft-geom",
+ "deckcraft-mcp",
  "deckcraft-media",
  "deckcraft-model",
  "deckcraft-render",

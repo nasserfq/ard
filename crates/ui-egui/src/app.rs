@@ -87,6 +87,7 @@ impl SlideApp {
             updates_rt: updates_ui::Runtime::default(),
             #[cfg(not(target_arch = "wasm32"))]
             connect_ai: Default::default(),
+            agent: Default::default(),
             pending_copy: None,
             capture: capture::Capture::default(),
             styled: false,
@@ -222,6 +223,7 @@ impl SlideApp {
         // `raw_input_hook` retracts a batch that went stale.
         if !self.synthetic_batch_is_live(ctx) {
             self.drain_control(ctx);
+            crate::agent_ui::drain(self, ctx);
             self.poll_opening();
             #[cfg(not(target_arch = "wasm32"))]
             updates_ui::tick(self, ctx);
@@ -336,6 +338,7 @@ impl SlideApp {
             if self.session.active().is_none() {
                 return;
             }
+            crate::agent_host::panel(self, ui);
             match self.ui.view {
                 ViewMode::Sorter => sorter::show(self, ui),
                 ViewMode::NotesPage => sorter::notes_page(self, ui),

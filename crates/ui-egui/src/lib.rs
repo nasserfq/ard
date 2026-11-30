@@ -87,6 +87,13 @@ pub use dialogs::credits;
 use dialogs::updates_ui;
 #[cfg(not(target_arch = "wasm32"))]
 mod ai_connect_ui;
+#[cfg(not(target_arch = "wasm32"))]
+use deckcraft_agent as agent;
+#[cfg(not(target_arch = "wasm32"))]
+mod agent_design;
+mod agent_host;
+mod agent_markdown;
+mod agent_ui;
 pub use ime_hooks::install_ime_pass_hooks;
 pub use panels as panes;
 pub use panels::animtimeline;
@@ -168,6 +175,7 @@ pub const UI_COMMANDS: &[(&str, &str, Option<&str>, &str)] = &[
         None,
         "{client?: claude|claudeCode|codex|cursor|vscode|windsurf|gemini|lmstudio, disconnect?: bool} (opens the window without client) → {client, state} or {client, link}",
     ),
+    ("app.agentPane", "AI Agent", None, "{value?: bool} shows or hides the pane; {ask: text} sends a request as if typed in it"),
     ("app.palette", "Command Palette", Some("Cmd+Shift+P"), "{}"),
     ("app.preferences", "Preferences…", Some("Cmd+,"), "{}"),
     ("app.language", "Interface Language", None, "{language?: auto|en|de} → {language, current, available}"),
@@ -330,6 +338,7 @@ pub struct SlideApp {
     /// File › About › Connect to AI Apps: the window and its last result (desktop only).
     #[cfg(not(target_arch = "wasm32"))]
     connect_ai: ai_connect_ui::Runtime,
+    pub(crate) agent: agent_ui::Runtime,
     /// Text for the system clipboard from a Copy or Cut command, handed over on the next frame.
     pending_copy: Option<String>,
     /// Bounded screenshot completion slots for the control channel (egui 0.37 callbacks).

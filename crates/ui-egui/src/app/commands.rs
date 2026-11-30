@@ -243,6 +243,17 @@ impl SlideApp {
             // File › About › Connect to AI Apps; with `client` (claude, claudeCode, codex, cursor,
             // vscode, windsurf, gemini, lmstudio) it connects that app without the window, and with
             // `"disconnect": true` takes the connection out again.
+            // وكيل, the AI Agent pane: `{"value": bool}` shows or hides it (a toggle without it);
+            // `{"ask": "…"}` sends a request as if typed in it.
+            "app.agentPane" => {
+                return match p.get("ask").and_then(Value::as_str) {
+                    Some(text) => crate::agent_ui::ask(self, text).map(|()| Value::Null),
+                    None => {
+                        crate::agent_ui::toggle(self, p.get("value").and_then(Value::as_bool));
+                        Ok(json!({"open": self.agent.open}))
+                    }
+                };
+            }
             "app.connectAi" => {
                 #[cfg(not(target_arch = "wasm32"))]
                 match p.get("client").and_then(Value::as_str) {
